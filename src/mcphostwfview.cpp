@@ -168,8 +168,11 @@ QJsonObject McpHostWfview::connectionInfo()
     d["rigctld"] = QJsonObject{{"enabled", p->enableRigCtlD},
                                {"port", int(p->rigCtlPort)},
                                {"listening", rigCtl && rigCtl->isListening()}};
+    // "running" means accepting clients: the server object exists even when
+    // its listen() failed, which used to be reported as running.
     d["tci"] = QJsonObject{{"enabled", p->enableTCI}, {"port", int(p->tciPort)},
-                          {"dataMode", int(p->tciDataMode)}, {"running", m_mc->tci != nullptr}};
+                           {"dataMode", int(p->tciDataMode)},
+                           {"running", m_mc->tci != nullptr && m_mc->tci->isListening()}};
     d["virtualSerialTcpPort"] = int(p->tcpPort);
 
     d["cluster"] = QJsonObject{{"udpEnabled", p->clusterUdpEnable},

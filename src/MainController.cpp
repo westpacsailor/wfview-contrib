@@ -3832,6 +3832,7 @@ void MainController::setupTciServer()
     tci->moveToThread(tciThread);
     connect(queue, &cachingQueue::rigCapsUpdated, tci, &tciServer::receiveRigCaps);
     connect(tci, &tciServer::transmitRequested, this, &MainController::handleTciTransmitRequested);
+    connect(tci, &tciServer::listenFailed, this, &MainController::handleTciListenFailed);
     connect(tciThread, &QThread::finished, tci, &QObject::deleteLater);
     tciThread->start(QThread::TimeCriticalPriority);
     QMetaObject::invokeMethod(tci, "init", Qt::QueuedConnection, Q_ARG(quint16, prefs->tciPort));
@@ -3841,8 +3842,24 @@ void MainController::setupTciServer()
     updateAudioRouteState();
 }
 
+// The TCI server could not listen. Clients only report the server as
+// unreachable, so say why here.
+void MainController::handleTciListenFailed(quint16 port, const QString &error)
+{
+    m_tciListenError = tr("TCI server could not listen on port %1: %2").arg(port).arg(error);
+    setFooterMessageText(m_tciListenError, 0);
+}
+
 void MainController::stopTciServer()
 {
+    // The server is going (port change or TCI turned off): drop its error.
+    if (!m_tciListenError.isEmpty()) {
+        const bool shown = (m_footerMessageText == m_tciListenError);
+        m_tciListenError.clear();
+        if (shown)
+            setFooterMessageText(QString());
+    }
+
     if (!tciThread)
         return;
 
@@ -7383,6 +7400,7 @@ void MainController::loadSettings(QString settingsFile)
         tci->moveToThread(tciThread);
         connect(queue,SIGNAL(rigCapsUpdated(rigCapabilities*)),tci, SLOT(receiveRigCaps(rigCapabilities*)));
         connect(this,SIGNAL(tciInit(quint16)),tci, SLOT(init(quint16)));
+        connect(tci, &tciServer::listenFailed, this, &MainController::handleTciListenFailed);
         connect(tciThread, SIGNAL(finished()), tci, SLOT(deleteLater()));
         tciThread->start(QThread::TimeCriticalPriority);
         emit tciInit(prefs->tciPort);
@@ -7891,16 +7909,19 @@ void MainController::setRadioStatusText(const QString& text)
     emit radioStatusTextChanged();
 }
 
-void MainController::setFooterMessageText(const QString& text, int expireSeconds)
+void MainController::setFooterMessageText(const QString& message, int expireSeconds)
 {
     // The text is cleared after expireSeconds unless something newer
     // replaces it first; expireSeconds <= 0 keeps it until replaced. Setting
     // the same text again restarts its expiry.
-    if (text.isEmpty() || expireSeconds <= 0)
+    if (message.isEmpty() || expireSeconds <= 0)
         m_footerMessageTimer.stop();
     else
         m_footerMessageTimer.start(std::chrono::seconds(expireSeconds));
 
+    // Connecting, disconnecting and expiry clear the footer; keep showing a
+    // TCI server that is not listening, as clients only say it is unreachable.
+    const QString text = message.isEmpty() ? m_tciListenError : message;
     if (m_footerMessageText == text)
         return;
 
