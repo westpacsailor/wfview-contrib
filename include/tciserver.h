@@ -3,6 +3,7 @@
 
 #include <QObject>
 #include <QElapsedTimer>
+#include <atomic>
 #include <QTimer>
 #include <QtWebSockets/QtWebSockets>
 #include <QtWebSockets/QWebSocketServer>
@@ -91,6 +92,8 @@ class tciServer : public QObject
 public:
     explicit tciServer(QObject *parent = nullptr);
     ~tciServer();
+    // True once init() is listening for TCI clients. Any thread.
+    bool isListening() const { return listening.load(); }
 
 signals:
     void closed();
@@ -98,6 +101,8 @@ signals:
     // The transmitting client ended its transmission; no more audio follows.
     void txAudioEnded();
     void transmitRequested(bool transmit);
+    // init() could not listen on the port (in use, or reserved by Windows).
+    void listenFailed(quint16 port, const QString &error);
 
 public slots:
     void receiveTCIAudio(audioPacket audio);
@@ -116,6 +121,7 @@ private slots:
     void sendDueChronos();
 
 private:
+    std::atomic<bool> listening{false};
     int getValueRange(funcs func,char min=0, char max=0, uchar rx=0);
     int fromTciRange(funcs func, int value, int min, int max) const;
     int toTciRange(funcs func, int min, int max, uchar rx=0) const;

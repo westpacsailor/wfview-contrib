@@ -502,6 +502,7 @@ private slots:
     void publishLocalTxAudioLevel(const audioPacket &packet);
     void publishTciTxAudioLevel(const audioPacket &packet);
     void handleTciTransmitRequested(bool transmit);
+    void handleTciListenFailed(quint16 port, const QString &error);
     void handleRigCtlTransmitRequested(bool transmit);
     void handleExternalTransmitRequested(bool transmit);
     void handlePttTimeout();
@@ -651,6 +652,9 @@ private:
     // Radio/port errors shown in the footer expire after this timer fires.
     QTimer m_footerErrorTimer;
     QString m_footerErrorText;
+    // Set while the TCI server could not listen; shown whenever the footer
+    // would otherwise be blank, so a later clear does not hide it.
+    QString m_tciListenError;
     // Audio device warnings already shown for this connection (role:problem).
     QSet<QString> m_reportedAudioProblems;
     // A serial port warning was already given (or deliberately skipped) for

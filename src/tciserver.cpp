@@ -113,8 +113,20 @@ void tciServer::init(quint16 port) {
 
     if (server->listen(QHostAddress::Any,port)) {
         qInfo() << "tciServer() listening on" << port;
+        listening.store(true);
         connect (server, &QWebSocketServer::newConnection, this, &tciServer::onNewConnection);
         connect (server, &QWebSocketServer::closed, this, &tciServer::socketDisconnected);
+    } else {
+        // Used to fail silently: clients just reported the server unreachable.
+        // On Windows a common cause is a port inside a range reserved by
+        // Hyper-V/WSL/Docker, which netstat does not show.
+        const QString error = server->errorString();
+        qWarning(logTCIServer()).noquote()
+            << QStringLiteral("TCI server could not listen on port %1: %2. Another program may be using "
+                              "the port, or (Windows) it may be in a reserved range - check with: "
+                              "netsh interface ipv4 show excludedportrange protocol=tcp").arg(port).arg(error);
+        listening.store(false);
+        emit listenFailed(port, error);
     }
 
     this->setObjectName("TCI Server");
