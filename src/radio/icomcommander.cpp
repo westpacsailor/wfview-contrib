@@ -2487,7 +2487,10 @@ void icomCommander::parseCommand()
         if(negative){
              ref *= (-1*negative);
         }
-        value.setValue(ref);
+        // Cached as int, the type the UI sends and the encoder accepts. A
+        // short here made macros (which copy the cached type) send a value
+        // the encoder rejected ("Got unknown value type short").
+        value.setValue(int(ref));
         break;
     }
     case funcScopeSpeed:

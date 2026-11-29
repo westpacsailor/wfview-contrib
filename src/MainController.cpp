@@ -1239,8 +1239,14 @@ bool MainController::executeMacroRadioStep(funcs func, const QString& parameter,
     // The cache isn't read for levels at all: a stale entry makes getCache()
     // queue a read ahead of the set, and its old-value reply moves the
     // slider back after the immediate UI update below.
-    const QVariant current = level ? QVariant() : queue->getCache(func, valueRx).value;
+    // Scope Ref is a signed dB value that every commander takes as int, as
+    // the UI sends it. Don't guess it from the cache: when nothing was cached
+    // (e.g. for Sub), the fallback below picked uchar, which can't hold
+    // negative levels.
+    const bool scopeRef = (func == funcScopeRef);
+    const QVariant current = (level || scopeRef) ? QVariant() : queue->getCache(func, valueRx).value;
     int valueType = level ? int(QMetaType::UShort)
+                  : scopeRef ? int(QMetaType::Int)
                   : current.isValid() ? current.userType()
                   : (type.maxVal > 255 ? int(QMetaType::UShort) : int(QMetaType::UChar));
 
