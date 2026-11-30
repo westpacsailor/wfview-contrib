@@ -1897,8 +1897,10 @@ void MainController::setModSource(int dataMode, int reg)
     queue->add(priorityImmediate, queueItem(sourceFunc, QVariant::fromValue<rigInput>(*it), false, currentReceiver));
 
     const auto levelCommand = inputLevelCommand(it->type);
+    // Read the new source's level once; updateCurrentModSource() owns the recurring poll,
+    // and only for the active data mode.
     if (levelCommand.cmd != funcNone)
-        queue->addUnique(priorityHigh, queueItem(levelCommand.cmd, true, commandReceiver(levelCommand.cmd, currentReceiver)));
+        queue->addUnique(priorityHigh, queueItem(levelCommand.cmd, false, commandReceiver(levelCommand.cmd, currentReceiver)));
 
     if (currentDataMode() == dataMode)
         updateCurrentModSource(true);
@@ -5418,9 +5420,12 @@ void MainController::processModLevel(inputTypes input, int level)
     if (!m_settings)
         return;
 
+    // Only the active source's level belongs on the shared slider. Compare level commands,
+    // not input types, so combined sources (MIC+ACC, MIC+USB, ...) take their level too.
     auto* pref = m_settings->getPrefs();
     const uchar dataMode = currentDataMode();
-    if (pref->inputSource[dataMode].type != input)
+    const funcs levelFunc = inputLevelCommand(input).cmd;
+    if (levelFunc == funcNone || inputLevelCommand(pref->inputSource[dataMode].type).cmd != levelFunc)
         return;
 
     pref->inputSource[dataMode].level = uchar(level);
@@ -5478,14 +5483,30 @@ void MainController::updateCurrentModSource(bool requestLevel)
 
     // Radios such as the FT-710 reject the level read in CW and RTTY, so it is only polled
     // once the mode is known to carry audio, and the poll is removed in other modes.
+    // Whole-radio levels are polled on receiver 0 so there is one poll, not one per receiver.
+    const uchar levelRx = levelCommand.cmd != funcNone ? commandReceiver(levelCommand.cmd, currentReceiver) : 0;
+
+    // Stop polling the previous source's level when the source changes (for example Data Off
+    // on MIC to DATA1 on LAN); its replies would keep overwriting the shared slider.
+    if (m_modLevelPoll != funcNone && (m_modLevelPoll != levelCommand.cmd || m_modLevelPollRx != levelRx))
+    {
+        queue->del(m_modLevelPoll, m_modLevelPollRx);
+        m_modLevelPoll = funcNone;
+    }
+
     if (levelCommand.cmd != funcNone)
     {
-        // Whole-radio levels are polled on receiver 0 so there is one poll, not one per receiver.
-        const uchar levelRx = commandReceiver(levelCommand.cmd, currentReceiver);
         if (!audioMode)
+        {
             queue->del(levelCommand.cmd, levelRx);
+            m_modLevelPoll = funcNone;
+        }
         else if (requestLevel && m_currentModeKind != modeUnknown)
+        {
             queue->addUnique(priorityMedium, levelCommand.cmd, true, levelRx);
+            m_modLevelPoll = levelCommand.cmd;
+            m_modLevelPollRx = levelRx;
+        }
     }
 
     if (changed)
@@ -6330,13 +6351,10 @@ void MainController::receiveValueFromQueue(cacheItem val)
 
     case funcMicGain:
         // Whole-radio on command29 radios: replies arrive on receiver 0 even with Sub selected.
-        if (val.receiver == commandReceiver(funcMicGain, currentReceiver)) {
-            const int value = val.value.value<ushort>();
-            if (m_micGain != value) {
-                m_micGain = value;
-                emit micGainChanged();
-            }
-        }
+        // The slider shows the active source's level, so a Mic Gain reply only moves it
+        // while the source uses Mic Gain.
+        if (val.receiver == commandReceiver(funcMicGain, currentReceiver))
+            processModLevel(inputMic, val.value.value<ushort>());
         break;
     case funcKeySpeed:
         // Only used by CW window

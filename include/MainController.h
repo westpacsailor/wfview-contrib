@@ -751,6 +751,9 @@ private:
     int m_modGainMin = 0;
     int m_modGainMax = 255;
     bool m_modGainActive = true;
+    // The mod source level being polled, so the poll can be removed when the source changes.
+    funcs m_modLevelPoll = funcNone;
+    uchar m_modLevelPollRx = 0;
     bool m_txAudioActive = true;
     rigMode_t m_currentModeKind = modeUnknown;
     int m_modSourceRevision = 0;
